@@ -2,32 +2,16 @@ package io.github.mgluizbrito.service;
 
 import io.github.mgluizbrito.auto.SSWSession;
 import io.github.mgluizbrito.model.Ctrc;
+import io.github.mgluizbrito.model.CtrcResult;
 import io.github.mgluizbrito.model.User;
 
-public class SSWProcessingService implements Runnable {
+public class SSWProcessingService {
 
-    private final Ctrc ctrc;
-    private final User user;
-    private final boolean headless;
-    private final int delay;
-
-    public SSWProcessingService(Ctrc ctrc, User user, boolean headless, int delay) {
-        this.ctrc = ctrc;
-        this.user = user;
-        this.headless = headless;
-        this.delay = delay;
-    }
-
-    @Override
-    public void run() {
-
+    public static CtrcResult processSingleCtrc(Ctrc ctrc, User user, boolean headless, int delay) {
         try (SSWSession ssw = new SSWSession(headless, delay, user)) {
-
-            ssw.downCtrc(ctrc);
-
+            return ssw.downCtrc(ctrc);
         } catch (Exception e) {
-            throw new RuntimeException("Erro ao processar CTRC " + ctrc.fullCTRC(), e);
+            return CtrcResult.error(ctrc, "Falha na inicialização do SSW: " + e.getMessage());
         }
-
     }
 }
