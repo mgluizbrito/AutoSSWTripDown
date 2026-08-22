@@ -118,6 +118,7 @@ public class SSWSession implements Closeable {
                 .orElseThrow(() ->
                         new RuntimeException("Nova janela não encontrada"));
 
+        driver.close();
         driver.switchTo().window(newWindow);
     }
 
