@@ -2,7 +2,6 @@ package io.github.mgluizbrito.view;
 
 import io.github.mgluizbrito.auto.SSWSession;
 import io.github.mgluizbrito.model.Ctrc;
-import io.github.mgluizbrito.model.User;
 
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
@@ -15,23 +14,14 @@ import java.io.File;
 import java.io.FileReader;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.*;
-import java.util.concurrent.atomic.AtomicInteger;
-import java.util.stream.IntStream;
 
 public class SSWBaixaFrame extends JFrame {
-
-    // Componentes de Autenticação
-    private JTextField txtCpf;
-    private JTextField txtUsuario;
-    private JTextField txtSenha;
 
     // Componentes de Arquivo e Opções
     private JTextField txtCaminhoArquivo;
     private JButton btnSelecionarArquivo;
     private JCheckBox chkHeadless;
     private JSpinner spnDelay;
-    private JSpinner spnThreadsNumber;
 
     // Componentes de Monitoramento
     private JTable tableCtrcs;
@@ -45,8 +35,7 @@ public class SSWBaixaFrame extends JFrame {
     private JButton btnCancelar;
 
     private List<Ctrc> ctrcList = new ArrayList<Ctrc>();
-    AtomicInteger processedCtrcCounter = new  AtomicInteger(0);
-    ExecutorService threadPool;
+    int processedCtrcCounter = 0;
     volatile boolean isCancelled = false;
 
     public SSWBaixaFrame() {
@@ -99,7 +88,7 @@ public class SSWBaixaFrame extends JFrame {
         title.setFont(new Font("Segoe UI", Font.BOLD, 18));
         title.setForeground(new Color(30, 41, 59));
 
-        JLabel subtitle = new JLabel("Selecione o arquivo exportado (.sswweb / .csv) e informe suas credenciais para iniciar.");
+        JLabel subtitle = new JLabel("Selecione o arquivo exportado (.sswweb / .csv). Ao iniciar, faça o login no navegador que abrirá e a automação assume.");
         subtitle.setFont(new Font("Segoe UI", Font.PLAIN, 12));
         subtitle.setForeground(new Color(100, 116, 139));
 
@@ -119,29 +108,8 @@ public class SSWBaixaFrame extends JFrame {
         gbc.insets = new Insets(5, 5, 5, 5);
         gbc.fill = GridBagConstraints.HORIZONTAL;
 
-        // CPF
-        gbc.gridx = 0; gbc.gridy = 0;
-        panel.add(new JLabel("CPF:"), gbc);
-        gbc.gridx = 1; gbc.weightx = 0.1;
-        txtCpf = new JTextField();
-        panel.add(txtCpf, gbc);
-
-        // Usuário
-        gbc.gridx = 2; gbc.weightx = 0.0;
-        panel.add(new JLabel("Usuário:"), gbc);
-        gbc.gridx = 3; gbc.weightx = 0.3;
-        txtUsuario = new JTextField();
-        panel.add(txtUsuario, gbc);
-
-        // Senha
-        gbc.gridx = 4; gbc.weightx = 0.0;
-        panel.add(new JLabel("Senha:"), gbc);
-        gbc.gridx = 5; gbc.weightx = 0.3;
-        txtSenha = new JPasswordField();
-        panel.add(txtSenha, gbc);
-
         // Seleção do Arquivo .SSWWEB / CSV
-        gbc.gridx = 0; gbc.gridy = 1; gbc.weightx = 0.0;
+        gbc.gridx = 0; gbc.gridy = 0;
         panel.add(new JLabel("Arquivo SSW:"), gbc);
 
         gbc.gridx = 1; gbc.gridwidth = 4; gbc.weightx = 0.8;
@@ -155,7 +123,7 @@ public class SSWBaixaFrame extends JFrame {
         panel.add(btnSelecionarArquivo, gbc);
 
         // Opções Adicionais (Headless & Delay)
-        gbc.gridx = 0; gbc.gridy = 2; gbc.gridwidth = 3;
+        gbc.gridx = 0; gbc.gridy = 1; gbc.gridwidth = 3;
         chkHeadless = new JCheckBox("Executar em modo invisível (Headless)");
         chkHeadless.setSelected(false);
         chkHeadless.setOpaque(false);
@@ -166,17 +134,9 @@ public class SSWBaixaFrame extends JFrame {
         delayPanel.setOpaque(false);
         delayPanel.add(new JLabel("Pausa entre baixas (seg):"));
         spnDelay = new JSpinner(new SpinnerNumberModel(1, 0, 10, 1));
-        spnDelay.setValue(3);
+        spnDelay.setValue(0);
         delayPanel.add(spnDelay);
         panel.add(delayPanel, gbc);
-
-        gbc.gridx = 4; gbc.gridwidth = 4;
-        JPanel threadsNumber = new  JPanel(new FlowLayout(FlowLayout.LEFT, 5, 0));
-        threadsNumber.setOpaque(false);
-        threadsNumber.add(new JLabel("Número de Threads/Workers: "));
-        spnThreadsNumber = new JSpinner(new SpinnerNumberModel(1, 0, 10, 1));
-        threadsNumber.add(spnThreadsNumber);
-        panel.add(threadsNumber, gbc);
 
         return panel;
     }
@@ -324,12 +284,6 @@ public class SSWBaixaFrame extends JFrame {
     }
 
     private void iniciarAutomacao() {
-        if (txtUsuario.getText().trim().isEmpty() || txtSenha.getText().isEmpty()) {
-            JOptionPane.showMessageDialog(this, "Informe o Usuário e a Senha para logar no SSW.", "Aviso", JOptionPane.WARNING_MESSAGE);
-            log("[Aviso] Informe o Usuário e a Senha para logar no SSW.");
-            return;
-        }
-
         if (tableModel.getRowCount() == 0) {
             JOptionPane.showMessageDialog(this, "Selecione um arquivo .sswweb válido antes de iniciar.", "Aviso", JOptionPane.WARNING_MESSAGE);
             log("[Aviso] Selecione um arquivo .sswweb válido antes de iniciar.");
@@ -341,94 +295,119 @@ public class SSWBaixaFrame extends JFrame {
         btnCancelar.setEnabled(true);
         btnSelecionarArquivo.setEnabled(false);
         this.isCancelled = false;
+        this.processedCtrcCounter = 0;
 
         boolean isHeadless = chkHeadless.isSelected();
         int delay = (Integer) spnDelay.getValue();
         int ctrcListSize = ctrcList.size();
         progressBar.setMaximum(ctrcListSize);
-        User user = new User(txtCpf.getText(), txtUsuario.getText(), txtSenha.getText());
-
-        BlockingQueue<Ctrc> ctrcBlockingQueue = new LinkedBlockingQueue<>(ctrcList);
-        int threadsNumber = (Integer) spnThreadsNumber.getValue();
-        threadPool = Executors.newFixedThreadPool(threadsNumber);
-        CountDownLatch countDownLatch = new CountDownLatch(threadsNumber);
+        progressBar.setValue(0);
 
         new Thread(() -> {
+            SSWSession ssw = null;
+
             try {
-                IntStream.range(0, threadsNumber).forEach(_ -> threadPool.submit(() -> {
-                    SSWSession ssw = null;
+                for (int i = 0; i < ctrcListSize; i++) {
+                    if (isCancelled) break;
+
+                    Ctrc ctrc = ctrcList.get(i);
+                    int tableLine = i;
+                    int totalProcessed = i + 1;
+
+                    SwingUtilities.invokeLater(() -> {
+                        log("Dando baixa no CTRC: " + ctrc.fullCTRC() + " (" + totalProcessed + "/" + ctrcListSize + ")");
+                        tableModel.setValueAt("Processando...", tableLine, 4);
+                    });
 
                     try {
-                        Ctrc ctrc;
-                        while (!isCancelled && (ctrc = ctrcBlockingQueue.poll()) != null) {
-                            if (ssw == null) ssw = new SSWSession(isHeadless, delay, user);
-                            int actualCtrcTableLine = ctrcList.indexOf(ctrc);
-                            int totalProcessed = processedCtrcCounter.incrementAndGet();
+                        if (ssw == null) ssw = openSession(isHeadless, delay);
 
-                            Ctrc finalCtrc = ctrc;
+                        String warning = ssw.downCtrc(ctrc);
+
+                        if (warning != null) {
                             SwingUtilities.invokeLater(() -> {
-                                SSWBaixaFrame.this.log("Dando baixa no CTRC: " + finalCtrc.fullCTRC() + " (" + (totalProcessed) + "/" + ctrcListSize + ")");
-                                if (actualCtrcTableLine != -1) tableModel.setValueAt("Processando...", actualCtrcTableLine, 4);
+                                tableModel.setValueAt("Ignorado (já baixado)", tableLine, 4);
+                                progressBar.setValue(totalProcessed);
+                                log("[AVISO] CTRC " + ctrc.fullCTRC() + " ignorado: " + warning);
                             });
-
-                            try {
-                                ssw.downCtrc(ctrc);
-
-                                SwingUtilities.invokeLater(() -> {
-                                    if (actualCtrcTableLine != -1) tableModel.setValueAt("Baixado ✓", actualCtrcTableLine, 4);
-                                    progressBar.setValue(totalProcessed);
-                                });
-                            } catch (Exception e) {
-                                SwingUtilities.invokeLater(() -> {
-                                    if (actualCtrcTableLine != -1) tableModel.setValueAt("ERRO ✖", actualCtrcTableLine, 4);
-                                    progressBar.setValue(totalProcessed);
-                                    SSWBaixaFrame.this.log("[ERRO] Falha no CTRC " + finalCtrc.fullCTRC() + ". Reiniciando navegador.");
-                                });
-
-                                if (ssw != null) ssw.close();
-                                ssw = null;
-                            }
+                        } else {
+                            SwingUtilities.invokeLater(() -> {
+                                tableModel.setValueAt("Baixado ✓", tableLine, 4);
+                                progressBar.setValue(totalProcessed);
+                            });
                         }
                     } catch (Exception e) {
-                        throw new RuntimeException(e);
+                        SwingUtilities.invokeLater(() -> {
+                            tableModel.setValueAt("ERRO ✖", tableLine, 4);
+                            progressBar.setValue(totalProcessed);
+                            log("[ERRO] Falha no CTRC " + ctrc.fullCTRC() + ": " + e.getMessage());
+                        });
+
+                        if (ssw != null) {
+                            ssw.close();
+                            ssw = null;
+                        }
+
+                        if (isCancelled) break;
+
+                        SwingUtilities.invokeLater(() ->
+                                log("[AVISO] Navegador fechado. Abrindo nova sessão do SSW. Faça o login novamente para continuar do CTRC " + ctrc.fullCTRC() + "."));
+
+                        try {
+                            ssw = openSession(isHeadless, delay);
+                        } catch (Exception loginError) {
+                            SwingUtilities.invokeLater(() -> {
+                                log("[ERRO] Não foi possível retomar a sessão: " + loginError.getMessage());
+                                JOptionPane.showMessageDialog(SSWBaixaFrame.this,
+                                        "Não foi possível retomar a sessão do SSW: " + loginError.getMessage(),
+                                        "ERRO", JOptionPane.ERROR_MESSAGE);
+                            });
+                            break;
+                        }
+
+                        SwingUtilities.invokeLater(() -> {
+                            tableModel.setValueAt("Pendente", tableLine, 4);
+                            log("[AVISO] Login concluído. Retomando a partir do CTRC " + ctrc.fullCTRC() + ".");
+                        });
+
+                        i--;
+                        continue;
                     }
-                }));
 
-            } catch (Exception e) {
-                JOptionPane.showMessageDialog(SSWBaixaFrame.this, "Erro SSW: " + e.getMessage(), "ERRO", JOptionPane.ERROR_MESSAGE);
-                throw new RuntimeException(e);
+                    processedCtrcCounter = totalProcessed;
+                }
+            } finally {
+                if (ssw != null) ssw.close();
+
+                SwingUtilities.invokeLater(() -> {
+                    btnIniciar.setEnabled(true);
+                    btnCancelar.setEnabled(false);
+                    btnSelecionarArquivo.setEnabled(true);
+
+                    if (isCancelled) log("[AVISO] Processo cancelado pelo usuário.");
+                    else log("[CONCLUÍDO] Fila de processos finalizada.");
+                });
             }
-        }).start();
+        }, "ssw-worker").start();
+    }
 
-        new Thread(() -> {
-            try {
-                countDownLatch.await();
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-            }
-
-            SwingUtilities.invokeLater(() -> {
-                btnIniciar.setEnabled(true);
-                btnCancelar.setEnabled(false);
-                btnSelecionarArquivo.setEnabled(true);
-                ctrcList = new ArrayList<>(ctrcBlockingQueue);
-
-                if (isCancelled) log("[AVISO] Processo cancelado pelo usuário.");
-                else log("[CONCLUÍDO] Fila de processos finalizada.");
-
-                if (threadPool != null && !threadPool.isTerminated()) threadPool.shutdown();
-            });
-        }).start();
+    private SSWSession openSession(boolean isHeadless, int delay) throws Exception {
+        SSWSession ssw = new SSWSession(isHeadless, delay);
+        try {
+            ssw.initSSW(null, mensagem -> SwingUtilities.invokeLater(() -> log(mensagem)));
+            return ssw;
+        } catch (Exception e) {
+            ssw.close();
+            throw e;
+        }
     }
 
     private void cancelarAutomacao() {
-        this.log("[AVISO] Solicitação de cancelamento enviada... Aguardando threads finalizarem.");
+        this.log("[AVISO] Solicitação de cancelamento enviada... Aguardando o CTRC atual finalizar.");
         this.isCancelled = true;
 
-        if (threadPool != null && !threadPool.isTerminated()) threadPool.shutdownNow();
-
         btnIniciar.setEnabled(false);
-        btnCancelar.setEnabled(true);
+        btnCancelar.setEnabled(false);
     }
 
 }

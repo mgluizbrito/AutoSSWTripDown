@@ -12,12 +12,20 @@ import org.openqa.selenium.interactions.Actions;
 import org.openqa.selenium.support.ui.WebDriverWait;
 
 import java.io.Closeable;
+import java.io.File;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.Set;
+import java.util.function.Consumer;
 
 public class SSWSession implements Closeable {
+
+    private static final String SSW_URL = "https://tms.ssw.inf.br/";
+    private static final String SSW_UNIT = "038";
+
+    private static final String PROFILE_DIR = System.getProperty("user.home")
+            + File.separator + ".tripdownautomation" + File.separator + "chrome-profile";
 
     private final WebDriver driver;
     private final Actions actions;
@@ -34,38 +42,72 @@ public class SSWSession implements Closeable {
 
         ChromeOptions options = new ChromeOptions();
         options.addArguments("--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu");
+        options.addArguments("--user-data-dir=" + PROFILE_DIR);
+        options.addArguments("--profile-directory=Default");
         if (isHeadless) options.addArguments("--headless");
 
         this.driver = new ChromeDriver(options);
         this.actions = new Actions(driver);
     }
 
-    public SSWSession(boolean isHeadless, long actionsCooldown, User user) throws Exception {
-        this(isHeadless, actionsCooldown);
-        this.initSSW(user);
+    /**
+     * Abre o SSW no navegador e aguarda o login ser concluído.
+     * O login é feito pelo próprio usuário (inclusive o recaptcha), pois o SSW
+     * bloqueia automação no formulário de acesso. Depois do login, a automação assume.
+     */
+    public void initSSW(User user, Consumer<String> logger) throws Exception {
+        logger.accept("Abrindo o SSW no navegador. Faça o login manualmente (CPF, usuário, senha e recaptcha).");
+
+        driver.get(SSW_URL);
+        waitForLogin(logger);
+
+        logger.accept("Login detectado. Abrindo a tela de baixa (opção 038)...");
+        openDownScreen();
+
+        this.isSSWInit = true;
+        logger.accept("Sessão SSW pronta. Iniciando as baixas.");
     }
 
-    public void initSSW(User user) throws Exception {
-        driver.get("https://sistema.ssw.inf.br/");
-        delay(5);
+    private void waitForLogin(Consumer<String> logger) throws Exception {
+        long timeoutMillis = Duration.ofMinutes(10).toMillis();
+        long deadline = System.currentTimeMillis() + timeoutMillis;
+        boolean warned = false;
 
-        try {
-            driver.findElement(By.id("1")).sendKeys("DLG");
-            driver.findElement(By.id("2")).sendKeys(user.cpf());
-            driver.findElement(By.id("3")).sendKeys(user.username());
-            driver.findElement(By.id("4")).sendKeys(user.password());
-            delay(1);
-            driver.findElement(By.id("5")).click();
+        while (System.currentTimeMillis() < deadline) {
+            if (isLoggedIn()) return;
 
-        } catch (Exception e) {
-            throw new Exception("ERRO NO LOGIN: " + e.getMessage());
+            if (!warned && System.currentTimeMillis() > deadline - Duration.ofMinutes(5).toMillis()) {
+                logger.accept("Aguardando o login no SSW... (limite de 10 minutos)");
+                warned = true;
+            }
+
+            Thread.sleep(1000);
         }
 
-        delay(3);
+        throw new Exception("LOGIN NÃO CONCLUÍDO: o login manual no SSW não foi detectado em 10 minutos.");
+    }
+
+    private boolean isLoggedIn() {
+        try {
+            for (String handle : driver.getWindowHandles()) {
+                driver.switchTo().window(handle);
+                String url = driver.getCurrentUrl();
+                if (url == null) continue;
+                if (url.contains("/bin/ssw0422")) continue;
+                if (url.contains("/bin/")) return true;
+            }
+            return false;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private void openDownScreen() throws Exception {
         Set<String> homeWindow = driver.getWindowHandles();
+        delay(3);
         actions.keyDown(Keys.SHIFT).sendKeys(Keys.TAB).keyUp(Keys.SHIFT).sendKeys("FEC").perform();
-        delay(1);
-        driver.findElement(By.id("3")).sendKeys("038");
+        delay(3);
+        driver.findElement(By.id("3")).sendKeys(SSW_UNIT);
         delay(1);
         switchToNewWindow(homeWindow);
 
@@ -73,17 +115,16 @@ public class SSWSession implements Closeable {
         driver.findElement(By.id("9")).click();
         delay(3);
         switchToNewWindow(home38Screen);
-
-        this.isSSWInit = true;
     }
 
-    public void downCtrc(Ctrc ctrc) throws Exception {
+    public String downCtrc(Ctrc ctrc) throws Exception {
         if (!this.isSSWInit) throw new Exception("SSW was not initialized. Call initSSW() method after run this");
 
         try {
             LocalDateTime now = LocalDateTime.now().minusMinutes(30);
 
             driver.findElement(By.id("a_cod_ocor")).sendKeys("1");
+            delay(1);
             driver.findElement(By.id("a_data_ocor")).sendKeys(now.format(DateTimeFormatter.ofPattern("ddMMyy")));
             driver.findElement(By.id("a_hora_ocor")).sendKeys(now.format(DateTimeFormatter.ofPattern("HHmm")));
             delay(1);
@@ -99,8 +140,30 @@ public class SSWSession implements Closeable {
             driver.findElement(By.id("1")).click();
 
             delay();
+            return dismissWarningIfPresent();
         } catch (Exception e) {
             throw new Exception(e);
+        }
+    }
+
+    /**
+     * O SSW abre um popup de "Aviso" (ex.: CTRC não cadastrado ou já entregue/baixado)
+     * que precisa ser fechado no botão OK antes de seguir para o próximo CTRC.
+     * Retorna a mensagem exibida no aviso, ou null se não havia aviso.
+     */
+    public String dismissWarningIfPresent() {
+        try {
+            WebDriverWait wait = new WebDriverWait(driver, Duration.ofSeconds(5));
+            wait.until(driver -> !driver.findElements(By.cssSelector("#errormsg a.dialog")).isEmpty());
+
+            String message = driver.findElement(By.id("errormsglabel")).getText().trim();
+
+            driver.findElement(By.cssSelector("#errormsg a.dialog")).click();
+            Thread.sleep(1000);
+
+            return message;
+        } catch (Exception e) {
+            return null;
         }
     }
 
