@@ -40,7 +40,7 @@ public class SSWBaixaFrame extends JFrame {
 
     public SSWBaixaFrame() {
         // Configuração da Janela Principal
-        setTitle("Automação SSW - Baixa de Entregas (v1.0)");
+        setTitle("Automação SSW - Baixa de Entregas (v1.1)");
         setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
         setSize(950, 720);
         setLocationRelativeTo(null);

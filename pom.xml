@@ -6,7 +6,7 @@
 
     <groupId>io.github.mgluizbrito</groupId>
     <artifactId>TripDownAutomation</artifactId>
-    <version>1.0</version>
+    <version>1.1</version>
 
     <properties>
         <maven.compiler.source>25</maven.compiler.source>
@@ -18,7 +18,7 @@
         <dependency>
             <groupId>org.seleniumhq.selenium</groupId>
             <artifactId>selenium-java</artifactId>
-            <version>4.46.0</version>
+            <version>4.54.0</version>
         </dependency>
 
         <dependency>
@@ -30,7 +30,7 @@
         <dependency>
             <groupId>io.github.bonigarcia</groupId>
             <artifactId>webdrivermanager</artifactId>
-            <version>6.3.4</version>
+            <version>6.4.0</version>
         </dependency>
 
         <dependency>
